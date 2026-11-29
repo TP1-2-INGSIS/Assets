@@ -7,6 +7,7 @@ import com.ingsis.assets.storage.StoredBlob;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -34,7 +35,32 @@ public class AssetService {
   }
 
   /**
-   * Guarda (crea o reemplaza) el contenido asociado a un {@code snippetId}.
+   * Crea el asset de un {@code snippetId} que todavía no existe.
+   *
+   * <p>El registro se inserta (y se hace flush) antes de subir el blob, de modo que si dos POST
+   * concurrentes compiten por el mismo id, el perdedor falla en la PK sin tocar el blob.
+   *
+   * @throws AssetAlreadyExistsException si ya existe el registro (pre-chequeo) o si otra
+   *     transacción lo insertó primero (violación de PK)
+   */
+  @Transactional
+  public void create(UUID snippetId, byte[] content, String contentType) {
+    if (repository.existsById(snippetId)) {
+      throw new AssetAlreadyExistsException(snippetId, null);
+    }
+    String blobName = snippetId.toString();
+    try {
+      repository.saveAndFlush(
+          new AssetRecord(snippetId, container, blobName, contentType, content.length));
+    } catch (DataIntegrityViolationException e) {
+      throw new AssetAlreadyExistsException(snippetId, e);
+    }
+    blobStorage.put(container, blobName, content, contentType);
+  }
+
+  /**
+   * Guarda (crea o reemplaza; PUT es un upsert y nunca devuelve 404) el contenido asociado a un
+   * {@code snippetId}.
    *
    * @return {@code true} si creó un registro nuevo; {@code false} si reemplazó uno existente
    */

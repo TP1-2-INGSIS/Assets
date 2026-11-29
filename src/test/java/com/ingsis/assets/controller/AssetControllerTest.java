@@ -2,6 +2,7 @@ package com.ingsis.assets.controller;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -9,8 +10,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.ingsis.assets.service.AssetAlreadyExistsException;
 import com.ingsis.assets.service.AssetService;
 import com.ingsis.assets.storage.StoredBlob;
 import java.util.Optional;
@@ -36,14 +39,29 @@ class AssetControllerTest {
 
   @BeforeEach
   void setUp() {
-    mvc = MockMvcBuilders.standaloneSetup(new AssetController(service)).build();
+    mvc =
+        MockMvcBuilders.standaloneSetup(new AssetController(service))
+            .setControllerAdvice(new ApiExceptionHandler())
+            .build();
   }
 
   @Test
   void createReturns201() throws Exception {
     mvc.perform(post("/v1/assets/" + id).contentType(MediaType.TEXT_PLAIN).content(BODY))
         .andExpect(status().isCreated());
-    verify(service).save(eq(id), eq(BODY), eq("text/plain"));
+    verify(service).create(eq(id), eq(BODY), eq("text/plain"));
+  }
+
+  @Test
+  void createReturns409WhenAssetAlreadyExists() throws Exception {
+    doThrow(new AssetAlreadyExistsException(id, null))
+        .when(service)
+        .create(eq(id), eq(BODY), any());
+    mvc.perform(post("/v1/assets/" + id).contentType(MediaType.TEXT_PLAIN).content(BODY))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.status").value(409))
+        .andExpect(jsonPath("$.title").value("Asset already exists"))
+        .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString(id.toString())));
   }
 
   @Test

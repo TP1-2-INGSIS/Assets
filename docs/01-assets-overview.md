@@ -46,17 +46,23 @@ localizar el blob:
 > Assets es quien guarda los `snippetId` en su propia base de datos y resuelve,
 > a partir de ellos, dónde está el blob.
 
-## API propuesta
+## API
 
 Un contrato REST mínimo, centrado en operaciones por `snippetId` (UUID):
 
 | Método   | Ruta                       | Descripción                                        |
 |----------|----------------------------|----------------------------------------------------|
-| `POST`   | `/v1/assets/{snippetId}`   | Sube/crea el blob para ese `snippetId`.            |
+| `POST`   | `/v1/assets/{snippetId}`   | Crea el blob (`201`). Si ya existe: `409`.         |
 | `GET`    | `/v1/assets/{snippetId}`   | Descarga el contenido del blob por `snippetId`.    |
-| `PUT`    | `/v1/assets/{snippetId}`   | Reemplaza el contenido de un blob existente.       |
+| `PUT`    | `/v1/assets/{snippetId}`   | Reemplaza el contenido (upsert: crea si no existe, nunca `404`). |
 | `DELETE` | `/v1/assets/{snippetId}`   | Borra el blob y su referencia en DB.               |
 
+- **`POST` duplicado → `409 Conflict`.** Si el `snippetId` ya tiene registro (o dos
+  POST concurrentes compiten y uno pierde en la PK `asset_records_pkey`), la
+  respuesta es `409` con cuerpo `application/problem+json` (RFC 7807:
+  `type`, `title: "Asset already exists"`, `status: 409`, `detail`, `instance`).
+  El contenido existente no se modifica; para reemplazarlo hay que usar `PUT`.
+- `PUT` es un upsert: reemplaza si existe y crea si no existe (siempre `200`).
 - El cuerpo puede ser `text/plain` (el código del snippet) o binario.
 - El `snippetId` lo provee el llamador (Snippets) en la ruta; Assets lo
   **persiste en su propia DB** y lo usa para localizar el blob. Snippets no
@@ -90,6 +96,6 @@ Un contrato REST mínimo, centrado en operaciones por `snippetId` (UUID):
 - Azure Blob Storage en producción; **Azurite** como emulador local
 - Base de datos relacional (p. ej. PostgreSQL) para IDs/metadata
 
-Las dependencias de Azure Blob y de la DB todavía **no** están en `build.gradle`;
-se añadirán cuando se implemente la capa de persistencia (ver
-`02-azure-blob-setup.md`).
+- Dependencias en `build.gradle`: `spring-boot-starter-data-jpa` + driver
+  PostgreSQL (registros) y `azure-storage-blob` (blobs, solo en
+  `storage/azure`). Ver `02-azure-blob-setup.md`.

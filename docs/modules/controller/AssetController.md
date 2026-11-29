@@ -20,12 +20,15 @@ en `AssetService`.
 
 | Método   | Ruta                     | Cuerpo      | Respuesta                        |
 |----------|--------------------------|-------------|----------------------------------|
-| `POST`   | `/v1/assets/{snippetId}` | contenido   | `201 Created`                    |
-| `PUT`    | `/v1/assets/{snippetId}` | contenido   | `200 OK`                         |
+| `POST`   | `/v1/assets/{snippetId}` | contenido   | `201 Created`, o `409 Conflict` si ya existe |
+| `PUT`    | `/v1/assets/{snippetId}` | contenido   | `200 OK` (upsert: crea si no existe) |
 | `GET`    | `/v1/assets/{snippetId}` | —           | `200` + contenido, o `404`       |
 | `DELETE` | `/v1/assets/{snippetId}` | —           | `204 No Content`, o `404`        |
 
 ## Detalles
+
+- `409` lo produce `ApiExceptionHandler` (`@RestControllerAdvice`) a partir de
+  `AssetAlreadyExistsException`; el cuerpo es un `ProblemDetail` (RFC 7807).
 
 - El `snippetId` llega como `@PathVariable UUID`; Spring valida el formato UUID.
 - El cuerpo se recibe como `byte[]`, de modo que admite tanto `text/plain` como
