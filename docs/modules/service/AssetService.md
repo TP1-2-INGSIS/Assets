@@ -10,8 +10,12 @@ almacenamiento: el **contenido** (en el blob storage) y el **índice** (el
 
 ## Responsabilidad
 
+- `create(snippetId, content, contentType)`: usado por POST. Pre-chequea `existsById` e
+  inserta con `saveAndFlush` antes de subir el blob; si el registro ya existe o la
+  PK falla por una carrera, lanza `AssetAlreadyExistsException` (-> 409).
 - `save(snippetId, content, contentType)`: sube el contenido al blob storage y
   crea o actualiza el registro en DB. Devuelve si fue creación o reemplazo.
+  Usado por PUT (upsert).
 - `find(snippetId)`: busca el registro en DB y, si existe, recupera el contenido
   del blob storage.
 - `delete(snippetId)`: borra el blob y su registro en DB.

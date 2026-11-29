@@ -31,17 +31,17 @@ public class AssetController {
     this.service = service;
   }
 
-  /** Crea el blob para un {@code snippetId}. Devuelve 201. */
+  /** Crea el blob para un {@code snippetId}. Devuelve 201, o 409 si ya existe. */
   @PostMapping("/{snippetId}")
   public ResponseEntity<Void> create(
       @PathVariable UUID snippetId,
       @RequestBody byte[] content,
       @RequestHeader(value = "Content-Type", required = false) String contentType) {
-    service.save(snippetId, content, contentType);
+    service.create(snippetId, content, contentType);
     return ResponseEntity.status(HttpStatus.CREATED).build();
   }
 
-  /** Reemplaza el contenido de un blob existente. Devuelve 200. */
+  /** Reemplaza el contenido del blob (upsert: lo crea si no existe). Devuelve 200. */
   @PutMapping("/{snippetId}")
   public ResponseEntity<Void> replace(
       @PathVariable UUID snippetId,

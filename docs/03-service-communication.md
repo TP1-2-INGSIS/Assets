@@ -42,9 +42,9 @@ esperada), **HTTP/REST síncrono** es lo más simple y suficiente.
 ### Contrato que expone Assets
 
 ```
-POST   /v1/assets/{snippetId}   → body: contenido   → 201
+POST   /v1/assets/{snippetId}   → body: contenido   → 201 (409 si el snippetId ya existe)
 GET    /v1/assets/{snippetId}   →                     → 200 <contenido crudo>
-PUT    /v1/assets/{snippetId}   → body: contenido     → 200
+PUT    /v1/assets/{snippetId}   → body: contenido     → 200 (upsert)
 DELETE /v1/assets/{snippetId}   →                     → 204
 ```
 
