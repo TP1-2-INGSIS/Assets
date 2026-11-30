@@ -20,8 +20,11 @@ snippet-service lo llama, y lo hace con el header `X-Internal-Token`.
   así que rutas como `/actuator/health/../v1/...` o con `;`/`%2e` no califican.
 - `InternalAuthConfig`: si `internal-auth.enabled` (default `true`) y el token
   está vacío, el contexto falla y la app no arranca. Con
-  `INTERNAL_AUTH_ENABLED=false` no registra el filtro y loguea un WARN. Un token
-  de menos de 32 caracteres arranca con un WARN.
+  `INTERNAL_AUTH_ENABLED=false` deja el filtro sin registrar y loguea un WARN.
+  `INTERNAL_AUTH_ENABLED` solo admite `true`/`false`: cualquier otro valor
+  (`yes`, `0`, vacío, un typo) hace fallar el arranque, para que un valor ambiguo
+  no apague la autenticación en silencio. Un token de menos de 32 caracteres
+  arranca con un WARN.
 
 ## Detalles
 

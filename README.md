@@ -7,7 +7,7 @@ assets-service is internal: only snippet-service calls it. Every request must ca
 | Env var | Default | Meaning |
 |---|---|---|
 | `INTERNAL_API_TOKEN` | (empty) | Shared secret, random, at least 32 characters (shorter ones start with a WARN). Must be the same value snippet-service sends. |
-| `INTERNAL_AUTH_ENABLED` | `true` | `false` disables the check (tests and local only; logs one WARN line). |
+| `INTERNAL_AUTH_ENABLED` | `true` | `false` disables the check (tests and local only; logs one WARN line). Only `true`/`false` are accepted: any other value (`yes`, `0`, a typo, empty) stops the startup. |
 
 With `INTERNAL_AUTH_ENABLED=true` (the default) and an empty `INTERNAL_API_TOKEN`, the service refuses to start. The local `docker-compose.yml` disables the check unless `.env` sets `INTERNAL_AUTH_ENABLED=true` and a token. Generate a token with e.g. `openssl rand -hex 32`.
 
