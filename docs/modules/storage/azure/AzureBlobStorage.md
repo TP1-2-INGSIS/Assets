@@ -10,18 +10,24 @@ clases `com.azure.*`.
 
 ## Responsabilidad
 
-Traducir las operaciones genéricas del puerto a llamadas concretas del SDK:
+Traducir las operaciones genéricas del puerto a **una sola llamada** del SDK cada
+una, acotada por `azure.storage.client.operation-timeout` (reintentos incluidos):
 
-- `put`: sube los bytes con `BlobClient.upload(...)` (sobrescribe si existe) y,
-  si hay `contentType`, lo fija vía `setHttpHeaders`.
-- `get`: comprueba existencia, descarga el stream a memoria y lee el
-  `contentType` desde las propiedades del blob.
-- `delete`: usa `deleteIfExists()`, devolviendo si el blob existía.
+- `put`: `uploadWithResponse` con el contenido y, si hay `contentType`, el header
+  `x-ms-blob-content-type` en el mismo pedido (sobrescribe si existe).
+- `get`: `downloadContentWithResponse` trae bytes y `contentType` juntos; un `404`
+  (`BlobNotFound` o `ContainerNotFound`) es `Optional.empty()`.
+- `delete`: `deleteIfExistsWithResponse`, devolviendo si el blob existía.
 
 ## Detalles
 
-- Antes de operar, asegura que el `container` exista (`create()` si falta). Esto
-  evita el paso manual `az storage container create` de la guía de Azurite.
+- El container no se verifica en cada operación (antes eran hasta 4 llamadas por
+  pedido: `exists` del container, `exists` del blob, descarga y propiedades). Solo
+  si una subida falla con `ContainerNotFound` se crea (`createIfNotExists`) y se
+  reintenta la subida una vez. Esto evita el paso manual
+  `az storage container create` de la guía de Azurite.
+- Cualquier otro error del SDK (incluidos los timeouts) se propaga y el pedido
+  termina en `5xx`, que snippet-service trata como falla del servicio.
 - Funciona igual contra Azurite (local) y Azure real: solo cambia la connection
   string, que recibe a través del `BlobServiceClient` inyectado.
 
@@ -33,5 +39,5 @@ Azurite.
 
 ## Depende de
 
-- `com.azure.storage.blob.BlobServiceClient` (provisto por `AzureBlobConfig`)
+- `com.azure.storage.blob.BlobServiceClient` y `AzureBlobProperties` (provistos por `AzureBlobConfig`)
 - Implementa: `storage.BlobStorage`

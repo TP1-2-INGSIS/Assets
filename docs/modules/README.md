@@ -27,3 +27,4 @@ Azure es solo una implementación de esa interfaz, aislada en `storage/azure`.
 | [`storage`](storage/)          | Puerto de almacenamiento, agnóstico al proveedor.        |
 | [`storage/azure`](storage/azure/) | Adaptador Azure Blob. Único módulo que conoce el SDK. |
 | [`persistence`](persistence/)  | Entidad y repositorio JPA (índice por `snippetId`).      |
+| [`auth`](auth/)                | Autenticación interna (`X-Internal-Token`) delante de toda la API. |

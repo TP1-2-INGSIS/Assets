@@ -16,6 +16,10 @@ services:
       - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/assets
       - SPRING_DATASOURCE_USERNAME=assets
       - SPRING_DATASOURCE_PASSWORD=assets
+      # Autenticación interna: deshabilitada por defecto en local. Para probarla, definir en .env
+      # INTERNAL_AUTH_ENABLED=true e INTERNAL_API_TOKEN=<valor aleatorio de 32+ caracteres>.
+      - INTERNAL_AUTH_ENABLED=${INTERNAL_AUTH_ENABLED:-false}
+      - INTERNAL_API_TOKEN=${INTERNAL_API_TOKEN:-}
       # Agregado para el monitoreo con New Relic
       - NEW_RELIC_LICENSE_KEY=${NEW_RELIC_LICENSE_KEY}
       - NEW_RELIC_APP_NAME=assets

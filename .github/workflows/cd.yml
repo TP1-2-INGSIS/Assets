@@ -1,9 +1,11 @@
 name: CD
 
+# dev: build IMAGE:dev-<sha7> + IMAGE:dev and deploy to dev.
+# main: promotion (main fast-forwarded to dev, same SHA) re-tags IMAGE:dev-<sha7> as IMAGE:<sha7> +
+# IMAGE:latest without rebuilding, then deploys to prod. SemVer tags are handled by release.yml.
 on:
   push:
     branches: [ main, dev ]
-    tags: [ 'v*' ]
   workflow_dispatch:
 
 jobs:
@@ -21,20 +23,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set up JDK 21
-        uses: actions/setup-java@v4
-        with:
-          distribution: 'temurin'
-          java-version: '21'
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-
-      - name: Grant execute permission for gradlew
-        run: chmod +x ./gradlew
-
-      - name: Build bootJar
-        run: ./gradlew bootJar
+      - name: Lowercase image name
+        id: image
+        run: echo "name=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -46,12 +37,51 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Lowercase image name
-        id: image
-        run: echo "name=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+      # Build once, deploy many: on main, reuse the image dev already built for this exact commit.
+      - name: Look for the dev image of this commit
+        id: promote
+        if: ${{ github.ref_name == 'main' }}
+        env:
+          IMAGE: ${{ steps.image.outputs.name }}
+        run: |
+          SOURCE="$IMAGE:dev-${GITHUB_SHA::7}"
+          if docker buildx imagetools inspect "$SOURCE" > /dev/null 2>&1; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::$SOURCE does not exist (hotfix pushed straight to main?): building the image from source"
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Promote the dev image (re-tag, no rebuild)
+        if: ${{ steps.promote.outputs.found == 'true' }}
+        env:
+          IMAGE: ${{ steps.image.outputs.name }}
+        run: |
+          SHORT_SHA="${GITHUB_SHA::7}"
+          docker buildx imagetools create -t "$IMAGE:$SHORT_SHA" -t "$IMAGE:latest" "$IMAGE:dev-$SHORT_SHA"
+
+      - name: Set up JDK 21
+        if: ${{ steps.promote.outputs.found != 'true' }}
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Set up Gradle
+        if: ${{ steps.promote.outputs.found != 'true' }}
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Grant execute permission for gradlew
+        if: ${{ steps.promote.outputs.found != 'true' }}
+        run: chmod +x ./gradlew
+
+      - name: Build bootJar
+        if: ${{ steps.promote.outputs.found != 'true' }}
+        run: ./gradlew bootJar
 
       - name: Extract metadata (tags, labels)
         id: meta
+        if: ${{ steps.promote.outputs.found != 'true' }}
         uses: docker/metadata-action@v5
         with:
           images: ${{ steps.image.outputs.name }}
@@ -60,9 +90,9 @@ jobs:
             type=sha,format=short,prefix=dev-,enable=${{ github.ref_name == 'dev' }}
             type=raw,value=latest,enable=${{ github.ref_name == 'main' }}
             type=sha,format=short,prefix=,enable=${{ github.ref_name == 'main' }}
-            type=ref,event=tag
 
       - name: Build and push Docker image
+        if: ${{ steps.promote.outputs.found != 'true' }}
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -72,6 +102,7 @@ jobs:
 
       - name: Deploy to the environment
         if: ${{ github.ref_type == 'branch' && (github.ref_name == 'dev' || github.ref_name == 'main') }}
+        timeout-minutes: 15
         env:
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
@@ -99,13 +130,28 @@ jobs:
             echo "::warning::DEPLOY_KNOWN_HOSTS is not set, trusting the host key on first use (ssh-keyscan)"
             ssh-keyscan "$DEPLOY_HOST" >> ~/.ssh/known_hosts
           fi
-          SSH_OPTS=(-i ~/.ssh/deploy_key -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes)
+          SSH_OPTS=(-i ~/.ssh/deploy_key -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o ServerAliveInterval=30)
           TARGET="$DEPLOY_USER@$DEPLOY_HOST"
           for svc in assets-service; do
             rc=0
             out=$(ssh "${SSH_OPTS[@]}" "$TARGET" "docker service inspect snippet-searcher_$svc" 2>&1) || rc=$?
             if [ "$rc" -eq 0 ]; then
-              ssh "${SSH_OPTS[@]}" "$TARGET" "docker service update --with-registry-auth --image $IMAGE snippet-searcher_$svc"
+              # Wait for the rollout to converge and fail the job if Swarm rolled it back or paused it
+              # (pause is Swarm's default update failure action).
+              update_rc=0
+              ssh "${SSH_OPTS[@]}" "$TARGET" "docker service update --detach=false --with-registry-auth --image $IMAGE snippet-searcher_$svc" || update_rc=$?
+              state=$(ssh "${SSH_OPTS[@]}" "$TARGET" "docker service inspect --format '{{if .UpdateStatus}}{{.UpdateStatus.State}}{{end}}' snippet-searcher_$svc")
+              case "$state" in
+                rollback_completed|rollback_paused|paused)
+                  echo "::error::snippet-searcher_$svc did not become healthy on $IMAGE (update state: $state)"
+                  exit 1
+                  ;;
+              esac
+              if [ "$update_rc" -ne 0 ]; then
+                echo "::error::docker service update of snippet-searcher_$svc failed (exit $update_rc, update state: ${state:-none})"
+                exit "$update_rc"
+              fi
+              echo "snippet-searcher_$svc updated to $IMAGE (update state: ${state:-none})"
             elif printf '%s' "$out" | grep -q "No such service"; then
               echo "::warning::Service snippet-searcher_$svc does not exist in the stack yet, skipping"
             else
