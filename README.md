@@ -23,6 +23,22 @@ Spring Boot Actuator exposes only `health`, on the application port (8080), with
 
 All of them answer `200` when UP and `503` when DOWN. Azure Blob Storage is deliberately not part of readiness: it is an external service shared by every replica, so a storage hiccup would take all replicas out of rotation at once without fixing anything (and each probe would be a billable storage call). Storage failures show up as `5xx` on the asset requests themselves, which snippet-service's timeouts and circuit breaker handle.
 
+## Azure Blob timeouts and retries
+
+snippet-service waits for every asset request, so no Azure call may hang it. Each operation (`put`, `get`, `delete`) is a single Azure request (the container is only created when an upload hits `ContainerNotFound`), bounded as follows:
+
+| Property / env var | Default | Meaning |
+|---|---|---|
+| `azure.storage.client.connect-timeout` / `AZURE_STORAGE_CONNECT_TIMEOUT` | `3s` | TCP connect |
+| `azure.storage.client.response-timeout` / `AZURE_STORAGE_RESPONSE_TIMEOUT` | `5s` | Per attempt: wait for the response and for each body read/write (also the retry policy's per-try timeout) |
+| `azure.storage.client.max-tries` / `AZURE_STORAGE_MAX_TRIES` | `3` | Attempts per call (exponential retry on IO errors, timeouts, 429/500/503) |
+| `azure.storage.client.retry-delay` / `AZURE_STORAGE_RETRY_DELAY` | `200ms` | First backoff (then 400 ms) |
+| `azure.storage.client.max-retry-delay` / `AZURE_STORAGE_MAX_RETRY_DELAY` | `1s` | Backoff cap |
+| `azure.storage.client.operation-timeout` / `AZURE_STORAGE_OPERATION_TIMEOUT` | `8s` | Hard cap per call, retries included |
+| `spring.datasource.hikari.connection-timeout` / `DB_CONNECTION_TIMEOUT_MS` | `3000` | Max wait for a pooled DB connection (Hikari default: 30 s) |
+
+Worst case for one asset request is therefore about 8 s (16 s on the very first upload to a missing container), below snippet-service's default 10 s read timeout, and it ends in a `5xx` that snippet-service counts as a failure. Without this, the SDK defaults allowed minutes per call (no per-try timeout, 60 s response timeout, 4 tries with backoff up to 120 s, and up to 4 sequential Azure calls per request).
+
 ## Container image
 
 The runtime stage extends `ghcr.io/tp1-2-ingsis/monitoring-config` (eclipse-temurin 21 JRE on Ubuntu + the New Relic agent in `/opt/newrelic`) and runs as the unprivileged system user `spring:spring`, not root.
