@@ -1,5 +1,17 @@
 # Assets
 
+## Health endpoints
+
+Spring Boot Actuator exposes only `health`, on the application port (8080), with no details or components in the body:
+
+| Endpoint | Checks | Use |
+|---|---|---|
+| `GET /actuator/health/liveness` | `livenessState` only (the process is alive) | Swarm healthcheck: `curl -fsS http://localhost:8080/actuator/health/liveness` |
+| `GET /actuator/health/readiness` | `readinessState` + the service's own PostgreSQL (`db`) | Readiness to take traffic |
+| `GET /actuator/health` | everything registered | Manual checks |
+
+All of them answer `200` when UP and `503` when DOWN. Azure Blob Storage is deliberately not part of readiness: it is an external service shared by every replica, so a storage hiccup would take all replicas out of rotation at once without fixing anything (and each probe would be a billable storage call). Storage failures show up as `5xx` on the asset requests themselves, which snippet-service's timeouts and circuit breaker handle.
+
 ## Container image
 
 The runtime stage extends `ghcr.io/tp1-2-ingsis/monitoring-config` (eclipse-temurin 21 JRE on Ubuntu + the New Relic agent in `/opt/newrelic`) and runs as the unprivileged system user `spring:spring`, not root.
