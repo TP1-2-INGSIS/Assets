@@ -1,8 +1,19 @@
 # Assets
 
+## Internal authentication
+
+assets-service is internal: only snippet-service calls it. Every request must carry the header `X-Internal-Token` with the shared secret; otherwise the answer is `401` with the API's usual `ProblemDetail` body (`application/problem+json`, `title: "Unauthorized"`). The token is compared in constant time and never logged. Only `/actuator/health` and `/actuator/health/**` are exempt.
+
+| Env var | Default | Meaning |
+|---|---|---|
+| `INTERNAL_API_TOKEN` | (empty) | Shared secret, random, at least 32 characters (shorter ones start with a WARN). Must be the same value snippet-service sends. |
+| `INTERNAL_AUTH_ENABLED` | `true` | `false` disables the check (tests and local only; logs one WARN line). |
+
+With `INTERNAL_AUTH_ENABLED=true` (the default) and an empty `INTERNAL_API_TOKEN`, the service refuses to start. The local `docker-compose.yml` disables the check unless `.env` sets `INTERNAL_AUTH_ENABLED=true` and a token. Generate a token with e.g. `openssl rand -hex 32`.
+
 ## Health endpoints
 
-Spring Boot Actuator exposes only `health`, on the application port (8080), with no details or components in the body:
+Spring Boot Actuator exposes only `health`, on the application port (8080), without the internal token, and with no details or components in the body:
 
 | Endpoint | Checks | Use |
 |---|---|---|

@@ -1,5 +1,6 @@
 package com.ingsis.assets.controller;
 
+import com.ingsis.assets.auth.InternalAuthenticationException;
 import com.ingsis.assets.service.AssetAlreadyExistsException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
@@ -20,6 +21,18 @@ public class ApiExceptionHandler {
                 + ex.getSnippetId()
                 + "; use PUT to replace it");
     problem.setTitle("Asset already exists");
+    return problem;
+  }
+
+  /**
+   * Pedido sin {@code X-Internal-Token} válido: 401. Lo lanza {@code InternalAuthFilter}, que
+   * delega aquí para devolver el mismo formato de error que el resto de la API.
+   */
+  @ExceptionHandler(InternalAuthenticationException.class)
+  public ProblemDetail handleInternalAuthentication(InternalAuthenticationException ex) {
+    ProblemDetail problem =
+        ProblemDetail.forStatusAndDetail(HttpStatus.UNAUTHORIZED, ex.getMessage());
+    problem.setTitle("Unauthorized");
     return problem;
   }
 }

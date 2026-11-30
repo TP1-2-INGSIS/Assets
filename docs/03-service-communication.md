@@ -80,6 +80,10 @@ assets.base-url=${ASSETS_BASE_URL:http://localhost:8080}
 
 ## Autenticación entre servicios
 
+> **Implementado:** opción 1. Cada pedido a Assets debe traer `X-Internal-Token`
+> con el valor de `INTERNAL_API_TOKEN` (salvo `/actuator/health/**`); si no, `401`.
+> Ver `modules/auth/InternalAuthFilter.md`.
+
 Los servicios no deberían confiar ciegamente entre sí si están expuestos.
 Opciones, de simple a robusto:
 
