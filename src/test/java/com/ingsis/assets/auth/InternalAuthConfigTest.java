@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
@@ -31,10 +33,22 @@ class InternalAuthConfigTest {
         .run(context -> {
           assertThat(context).hasNotFailed();
           FilterRegistrationBean<?> registration = context.getBean(FilterRegistrationBean.class);
+          assertThat(registration.isEnabled()).isTrue();
           assertThat(registration.getFilter()).isInstanceOf(InternalAuthFilter.class);
           assertThat(registration.getUrlPatterns()).containsExactly("/*");
         });
     assertThat(output).doesNotContain(TOKEN).doesNotContain("WARN");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"true", "TRUE", " true "})
+  void explicitTrueEnablesTheFilter(String value) {
+    runner
+        .withPropertyValues("internal-auth.enabled=" + value, "internal-auth.token=" + TOKEN)
+        .run(context -> {
+          assertThat(context).hasNotFailed();
+          assertThat(context.getBean(FilterRegistrationBean.class).isEnabled()).isTrue();
+        });
   }
 
   @Test
@@ -55,13 +69,30 @@ class InternalAuthConfigTest {
         .run(context -> assertThat(context).hasFailed());
   }
 
+  /** Spring would read yes/on/1 as true and no/off/0 as false; here they must stop the startup. */
+  @ParameterizedTest
+  @ValueSource(strings = {"yes", "on", "1", "no", "off", "0", "ture", "flase", ""})
+  void refusesToStartWhenEnabledIsNotTrueOrFalse(String value) {
+    runner
+        .withPropertyValues("internal-auth.enabled=" + value, "internal-auth.token=" + TOKEN)
+        .run(context ->
+            assertThat(context)
+                .hasFailed()
+                .getFailure()
+                .rootCause()
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("must be 'true' or 'false'"));
+  }
+
   @Test
-  void disabledSkipsTheFilterAndWarnsOnce(CapturedOutput output) {
+  void disabledLeavesTheFilterUnregisteredAndWarnsOnce(CapturedOutput output) {
     runner
         .withPropertyValues("internal-auth.enabled=false")
         .run(context -> {
           assertThat(context).hasNotFailed();
-          assertThat(context).doesNotHaveBean(FilterRegistrationBean.class);
+          FilterRegistrationBean<?> registration = context.getBean(FilterRegistrationBean.class);
+          assertThat(registration.isEnabled()).isFalse();
+          assertThat(registration.getFilter()).isNotInstanceOf(InternalAuthFilter.class);
         });
     assertThat(output).containsOnlyOnce("Internal authentication is DISABLED");
   }
@@ -77,7 +108,7 @@ class InternalAuthConfigTest {
 
   @Test
   void propertiesNeverPrintTheToken() {
-    assertThat(new InternalAuthProperties(true, TOKEN).toString())
+    assertThat(new InternalAuthProperties("true", TOKEN).toString())
         .doesNotContain(TOKEN)
         .contains("enabled=true");
   }

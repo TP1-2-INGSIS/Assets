@@ -10,6 +10,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.http.MediaType;
@@ -27,7 +28,10 @@ class InternalAuthIntegrationTest {
   private static final String TOKEN = "test-internal-token-0123456789abcdef";
 
   @Autowired private WebApplicationContext context;
-  @Autowired private FilterRegistrationBean<InternalAuthFilter> registration;
+
+  @Autowired
+  @Qualifier("internalAuthFilter")
+  private FilterRegistrationBean<?> registration;
 
   private MockMvc mvc;
 
