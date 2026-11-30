@@ -47,6 +47,23 @@ The runtime stage extends `ghcr.io/tp1-2-ingsis/monitoring-config` (eclipse-temu
 - `/app` (the jar) and `/opt/newrelic` stay owned by root and are only read. `HOME` (`/home/spring`) does not exist and nothing writes to it.
 - If the container is ever run with a read-only root filesystem, mount a writable tmpfs on `/tmp` (without `noexec`, or Netty falls back to its pure-Java transport and TLS).
 
+## Delivery and releases
+
+Images live in `ghcr.io/tp1-2-ingsis/assets`. Pull requests target `dev`.
+
+- **Push to `dev`** (`cd.yml`): builds the image, tags it `dev-<sha7>` and `dev`, and deploys it to the dev VM.
+- **Promotion to prod**: fast-forward `main` to `dev`, so prod runs the exact commit (and image) tested in dev:
+  ```bash
+  git checkout main && git pull --ff-only && git merge --ff-only origin/dev && git push origin main
+  ```
+  CD on `main` re-tags `dev-<sha7>` as `<sha7>` and `latest` without rebuilding (`docker buildx imagetools create`). If that image does not exist (a hotfix pushed straight to `main`) it warns and builds from source as before. CI still runs the tests on the push.
+- **Deploy**: `docker service update --detach=false` waits for the rollout; the job fails with an error if the update fails or Swarm ends in `rollback_completed`, `rollback_paused` or `paused`.
+- **Release** (`release.yml`): after CD on `main` finished for the commit, bump `version` in `build.gradle` (SemVer) through a normal PR, promote it, then tag the promoted commit:
+  ```bash
+  git tag -a v1.1.0 -m "assets 1.1.0" origin/main && git push origin v1.1.0
+  ```
+  The workflow checks the tag is on `main`, re-tags `<sha7>` as `1.1.0` (it fails if `<sha7>` was never published) and creates the GitHub release with generated notes (`.github/release.yml`).
+
 ## Dev tooling
 
 Quality gates, all wired into `./gradlew check` (and therefore CI):
