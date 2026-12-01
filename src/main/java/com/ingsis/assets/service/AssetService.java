@@ -6,6 +6,7 @@ import com.ingsis.assets.storage.BlobStorage;
 import com.ingsis.assets.storage.StoredBlob;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
@@ -13,6 +14,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
  * Lógica de dominio de Assets.
@@ -128,30 +131,83 @@ public class AssetService {
     }
   }
 
+  private static final Pattern PLAIN_CONTENT_TYPE = Pattern.compile("^[\\w.+-]+/[\\w.+-]+$");
+
   private static void logStored(UUID snippetId, int size, String contentType, String mode) {
-    try (MDC.MDCCloseable ignored = MDC.putCloseable("snippetId", snippetId.toString())) {
-      LOG.info(
-          "asset.stored snippetId={} sizeBytes={} contentType={} mode={}",
-          snippetId,
-          size,
-          contentType,
-          mode);
-    }
+    String type =
+        contentType != null && PLAIN_CONTENT_TYPE.matcher(contentType).matches()
+            ? contentType
+            : "other";
+    afterCommit(
+        snippetId,
+        () ->
+            LOG.info(
+                "asset.stored snippetId={} sizeBytes={} contentType={} mode={}",
+                snippetId,
+                size,
+                type,
+                mode));
   }
 
   private static void logDeleted(UUID snippetId, boolean existed) {
-    try (MDC.MDCCloseable ignored = MDC.putCloseable("snippetId", snippetId.toString())) {
-      LOG.info("asset.deleted snippetId={} existed={}", snippetId, existed);
+    afterCommit(
+        snippetId, () -> LOG.info("asset.deleted snippetId={} existed={}", snippetId, existed));
+  }
+
+  /**
+   * Runs after the transaction commits (so a rollback never logs a success), or now without one.
+   */
+  private static void afterCommit(UUID snippetId, Runnable log) {
+    Runnable withMdc =
+        () -> {
+          String previous = MDC.get("snippetId");
+          MDC.put("snippetId", snippetId.toString());
+          try {
+            log.run();
+          } finally {
+            if (previous == null) {
+              MDC.remove("snippetId");
+            } else {
+              MDC.put("snippetId", previous);
+            }
+          }
+        };
+    if (TransactionSynchronizationManager.isSynchronizationActive()) {
+      TransactionSynchronizationManager.registerSynchronization(
+          new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+              withMdc.run();
+            }
+          });
+    } else {
+      withMdc.run();
+    }
+  }
+
+  private static void afterNow(UUID snippetId, Runnable log) {
+    String previous = MDC.get("snippetId");
+    MDC.put("snippetId", snippetId.toString());
+    try {
+      log.run();
+    } finally {
+      if (previous == null) {
+        MDC.remove("snippetId");
+      } else {
+        MDC.put("snippetId", previous);
+      }
     }
   }
 
   private static void logStorageFailure(UUID snippetId, String operation, RuntimeException e) {
-    try (MDC.MDCCloseable ignored = MDC.putCloseable("snippetId", snippetId.toString())) {
-      LOG.warn(
-          "asset.storage.failed snippetId={} operation={} error={}",
-          snippetId,
-          operation,
-          e.getClass().getSimpleName());
-    }
+    String error = e.getClass().getSimpleName();
+    afterNow(
+        snippetId,
+        () ->
+            LOG.warn(
+                "asset.storage.failed snippetId={} operation={} error={}",
+                snippetId,
+                operation,
+                error));
   }
 }
